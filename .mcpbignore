@@ -18,6 +18,8 @@
 /docs/
 /changelog/
 /coverage/
+/.vitest/
+/.tsbuildinfo*
 /logs/
 /.cache/
 /node_modules/.vitest-cache/
