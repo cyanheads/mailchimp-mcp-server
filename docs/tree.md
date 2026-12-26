@@ -1,6 +1,6 @@
 # mailchimp-mcp-server - Directory Structure
 
-Generated on: 2026-11-21 17:02:37
+Generated on: 2026-12-26 00:43:25
 
 ```text
 mailchimp-mcp-server/
@@ -191,6 +191,7 @@ mailchimp-mcp-server/
 │   │           ├── asset-rewrite.ts
 │   │           ├── campaign-content-snapshot.ts
 │   │           ├── campaign-dispatch-confirmation.ts
+│   │           ├── campaign-labels.ts
 │   │           ├── consent-record.ts
 │   │           ├── list-enrichment.ts
 │   │           ├── markdown-values.ts
@@ -288,6 +289,7 @@ mailchimp-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
