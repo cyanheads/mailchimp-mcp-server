@@ -226,12 +226,7 @@ export interface MergeField {
 // ─── Subscribers (members) ───────────────────────────────────────────
 
 export type SubscriberStatus =
-  | 'subscribed'
-  | 'unsubscribed'
-  | 'cleaned'
-  | 'pending'
-  | 'transactional'
-  | 'archived';
+  'subscribed' | 'unsubscribed' | 'cleaned' | 'pending' | 'transactional' | 'archived';
 
 export interface SubscriberStats {
   avg_click_rate?: number;
@@ -394,6 +389,11 @@ export type CampaignStatus =
   | 'archived'
   | 'trash';
 
+interface CampaignSegment {
+  id?: string;
+  name?: string;
+}
+
 export interface CampaignRecipients {
   list_id?: string;
   list_is_active?: boolean;
@@ -406,6 +406,7 @@ export interface CampaignRecipients {
     conditions?: SegmentCondition[];
   };
   segment_text?: string;
+  segments?: { targets?: CampaignSegment[]; excluded?: CampaignSegment[] };
 }
 
 export interface CampaignSettings {

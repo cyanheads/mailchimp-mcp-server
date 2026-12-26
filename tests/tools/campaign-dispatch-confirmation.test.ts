@@ -341,6 +341,50 @@ describe('campaign dispatch confirmation', () => {
       await expectInputRequired(() => mailchimpSendCampaignTool.handler(sendInput, ctx));
       expect(service.campaigns.create).not.toHaveBeenCalled();
     });
+    it('labels a blank subject and audience without presenting audience size as segment size', async () => {
+      vi.spyOn(service.audiences, 'get').mockResolvedValue({ ...AUDIENCE, name: ' ' });
+      const create = vi.spyOn(service.campaigns, 'create');
+      const asked = await expectInputRequired(() =>
+        runToolContract(mailchimpSendCampaignTool, {
+          ...sendInput,
+          subject: '',
+          title: 'April',
+          segmentId: 15,
+        }),
+      );
+      expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({
+        params: {
+          message: 'Send "April" to "audience-1", segment "15" (recipient count unknown) now?',
+        },
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('does not claim all subscribers when the audience has no count', async () => {
+      vi.spyOn(service.audiences, 'get').mockResolvedValue({ id: 'audience-1', name: 'Readers' });
+      const asked = await expectInputRequired(() =>
+        runToolContract(mailchimpSendCampaignTool, { ...sendInput, subject: '  ' }),
+      );
+      expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({
+        params: { message: 'Send "(no subject)" to "Readers" (recipient count unknown) now?' },
+      });
+    });
+
+    it.each([
+      [null, 'Send "August newsletter" to "Readers" (recipient count unknown) now?'],
+      [0, 'Send "August newsletter" to 0 subscribers in "Readers" now?'],
+      [1, 'Send "August newsletter" to 1 subscriber in "Readers" now?'],
+      [2, 'Send "August newsletter" to 2 subscribers in "Readers" now?'],
+    ] as const)('handles an upstream subscriber count of %j', async (member_count, message) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json({ name: 'Readers', stats: { member_count } }),
+      );
+      const asked = await expectInputRequired(() =>
+        runToolContract(mailchimpSendCampaignTool, sendInput),
+      );
+      expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({ params: { message } });
+    });
+
     it('requests input before creating the campaign', async () => {
       vi.spyOn(service.audiences, 'get').mockResolvedValue(AUDIENCE);
       const create = vi.spyOn(service.campaigns, 'create');
@@ -493,6 +537,91 @@ describe('campaign dispatch confirmation', () => {
       await expectInputRequired(() => mailchimpReplicateCampaignTool.handler(replicateInput, ctx));
       expect(service.campaigns.replicate).not.toHaveBeenCalled();
     });
+    it('keeps the source segment readable and falls back to the source ID on an unnamed replica', async () => {
+      vi.spyOn(service.campaigns, 'get').mockResolvedValue({
+        ...SOURCE_CAMPAIGN,
+        settings: { subject_line: '', title: ' ' },
+        recipients: {
+          list_id: 'A1',
+          list_name: '',
+          segment_text: '<strong>East &amp; West</strong>',
+          recipient_count: 0,
+        },
+      });
+      const asked = await expectInputRequired(() =>
+        runToolContract(mailchimpReplicateCampaignTool, {
+          sourceCampaignId: 'source-1',
+          mode: 'send',
+          confirmSend: true,
+        }),
+      );
+      expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({
+        params: {
+          message: 'Send replica "source-1" to "A1", segment "East & West" (0 recipients) now?',
+        },
+      });
+    });
+
+    it('describes the overridden segment, title and audience without borrowing the old subject or count', async () => {
+      vi.spyOn(service.campaigns, 'get').mockResolvedValue(SOURCE_CAMPAIGN);
+      vi.spyOn(service.audiences, 'get').mockResolvedValue({ ...AUDIENCE, name: '' });
+      const asked = await expectInputRequired(() =>
+        runToolContract(mailchimpReplicateCampaignTool, {
+          ...replicateInput,
+          subjectOverride: ' ',
+          titleOverride: 'April',
+          audienceOverride: 'A2',
+          segmentOverride: 23,
+          mode: 'schedule',
+          scheduleTime: '2099-01-01T00:15:00Z',
+        }),
+      );
+      expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({
+        params: {
+          message:
+            'Schedule replica "April" to "A2", segment "23" (recipient count unknown) for 2099-01-01T00:15:00Z?',
+        },
+      });
+    });
+
+    it.each([
+      [
+        'A1',
+        'Schedule replica "August newsletter" to "Readers", segment "East" (1 recipient) for 2099-01-01T00:15:00Z?',
+      ],
+      [
+        'A2',
+        'Schedule replica "August newsletter" to "Members", segment unconfirmed (recipient count unknown) for 2099-01-01T00:15:00Z?',
+      ],
+    ])(
+      'distinguishes an inherited segment from an uncertain one for %s',
+      async (audienceOverride, message) => {
+        vi.spyOn(service.campaigns, 'get').mockResolvedValue({
+          ...SOURCE_CAMPAIGN,
+          recipients: {
+            list_id: 'A1',
+            list_name: 'Readers',
+            segment_text: '<b>East</b>',
+            recipient_count: 1,
+          },
+        });
+        vi.spyOn(service.audiences, 'get').mockResolvedValue({
+          ...AUDIENCE,
+          id: 'A2',
+          name: 'Members',
+        });
+        const asked = await expectInputRequired(() =>
+          runToolContract(mailchimpReplicateCampaignTool, {
+            ...replicateInput,
+            mode: 'schedule',
+            scheduleTime: '2099-01-01T00:15:00Z',
+            audienceOverride,
+          }),
+        );
+        expect(asked.inputRequests?.[CONFIRMATION_KEY]).toMatchObject({ params: { message } });
+      },
+    );
+
     it('requests input before replicating the campaign', async () => {
       vi.spyOn(service.campaigns, 'get').mockResolvedValue(SOURCE_CAMPAIGN);
       const replicate = vi.spyOn(service.campaigns, 'replicate');

@@ -26,6 +26,7 @@ let upstreamCalls = 0;
 let draftBody = '<p>Reviewed draft</p>';
 let draftStatus = 'save';
 let draftSubject = 'Test newsletter';
+let draftSegment = '';
 let scheduleBody = '';
 
 async function listen(server: Server): Promise<number> {
@@ -161,6 +162,7 @@ beforeAll(async () => {
                   settings: { subject_line: draftSubject },
                   recipients: {
                     list_name: 'Readers',
+                    segment_text: draftSegment,
                     segment_opts: { saved_segment_id: 17 },
                     recipient_count: 2,
                   },
@@ -321,6 +323,31 @@ describe('HTTP existing draft actions', () => {
     } finally {
       draftBody = '<p>Reviewed draft</p>';
       draftStatus = 'save';
+    }
+  });
+
+  it('renews consent when the segment markup changes but its visible text does not', async () => {
+    mutations = [];
+    const send = { operation: 'send', confirmSend: true };
+    try {
+      draftSegment = '<p>A &amp; B</p>';
+      const reviewed = await call(send);
+      expect(reviewed?.inputRequests).toMatchObject({
+        campaignDispatchConfirmation: {
+          params: {
+            message:
+              'Send "Test newsletter" (ID draft-1) — audience "Readers", segment "A & B", 2 recipients?',
+          },
+        },
+      });
+      draftSegment = '<strong>A &#38; B</strong>';
+      const changed = await call(send, answer(reviewed, 'accept'));
+      expect(changed?.resultType).toBe('input_required');
+      expect(changed?.requestState).not.toBe(reviewed?.requestState);
+      expect(changed?.inputRequests).toEqual(reviewed?.inputRequests);
+      expect(mutations).toEqual([]);
+    } finally {
+      draftSegment = '';
     }
   });
 

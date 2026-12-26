@@ -12,6 +12,7 @@ import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors
 import { rewriteAssetsInContent } from '@/mcp-server/tools/shared/asset-rewrite.js';
 import { campaignContentSnapshot } from '@/mcp-server/tools/shared/campaign-content-snapshot.js';
 import { confirmCampaignDispatch } from '@/mcp-server/tools/shared/campaign-dispatch-confirmation.js';
+import { firstLabel, workflowTarget } from '@/mcp-server/tools/shared/campaign-labels.js';
 import {
   codeText,
   headingText,
@@ -241,11 +242,16 @@ export const mailchimpSendCampaignTool = tool('mailchimp_send_campaign', {
           const audience = await svc.audiences
             .get(ctx, input.audienceId, { fields: ['name', 'stats.member_count'] })
             .catch(() => null);
-          const audienceLabel = audience?.name ?? input.audienceId;
-          const count = audience?.stats?.member_count;
+          const label = firstLabel(input.subject, input.title) ?? '(no subject)';
+          const target = workflowTarget(
+            firstLabel(audience?.name, input.audienceId) ?? 'unknown audience',
+            input.segmentId === undefined ? '' : `segment "${input.segmentId}"`,
+            input.segmentId === undefined ? audience?.stats?.member_count : undefined,
+            input.mode === 'schedule',
+          );
           return input.mode === 'send'
-            ? `Send "${input.subject}" to ${count ?? 'all'} subscribers in "${audienceLabel}" now?`
-            : `Schedule "${input.subject}" to "${audienceLabel}" (${count ?? '?'} subscribers) for ${input.scheduleTime}?`;
+            ? `Send "${label}" to ${target} now?`
+            : `Schedule "${label}" to ${target} for ${input.scheduleTime}?`;
         },
       );
       cancelledByUser = !confirmed;

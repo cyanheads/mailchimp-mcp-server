@@ -12,6 +12,11 @@ import { rewriteAssetsInContent } from '@/mcp-server/tools/shared/asset-rewrite.
 import { campaignContentSnapshot } from '@/mcp-server/tools/shared/campaign-content-snapshot.js';
 import { confirmCampaignDispatch } from '@/mcp-server/tools/shared/campaign-dispatch-confirmation.js';
 import {
+  firstLabel,
+  segmentDetails,
+  workflowTarget,
+} from '@/mcp-server/tools/shared/campaign-labels.js';
+import {
   codeText,
   headingText,
   inlineText,
@@ -84,7 +89,9 @@ const InputSchema = z.object({
     .number()
     .int()
     .optional()
-    .describe('New saved-segment ID. Omit to keep the source segment.'),
+    .describe(
+      'Saved-segment ID for the target audience. Omit to keep the source segment on the same audience. When changing audiences, specify the new segment or check targeting on a draft before dispatch.',
+    ),
   contentOverride: ContentOverrideSchema.optional(),
   mode: ModeSchema.default('draft').describe(
     'What to do after replicating: `draft` (default), `test`, `send`, or `schedule`. **Default to `draft` unless the user has explicitly authorized sending.** `send`/`schedule` require `confirmSend: true`.',
@@ -269,22 +276,37 @@ export const mailchimpReplicateCampaignTool = tool('mailchimp_replicate_campaign
         },
         async () => {
           const source = sourceSnapshot;
-          const subject = input.subjectOverride ?? source.settings?.subject_line ?? '(no subject)';
-          const audienceId = input.audienceOverride ?? source.recipients?.list_id;
-          let audienceLabel = source.recipients?.list_name ?? audienceId ?? '?';
+          const label =
+            firstLabel(
+              input.subjectOverride ?? source.settings?.subject_line,
+              input.titleOverride ?? source.settings?.title,
+            ) ?? source.id;
+          let audienceLabel = firstLabel(source.recipients?.list_name, source.recipients?.list_id);
           let count = source.recipients?.recipient_count;
+          let segment =
+            input.segmentOverride === undefined
+              ? await segmentDetails(source.recipients)
+              : `segment "${input.segmentOverride}"`;
 
-          if (input.audienceOverride) {
+          if (input.audienceOverride && input.audienceOverride !== source.recipients?.list_id) {
             const audience = await svc.audiences
               .get(ctx, input.audienceOverride, { fields: ['name', 'stats.member_count'] })
               .catch(() => null);
-            audienceLabel = audience?.name ?? input.audienceOverride;
-            count = audience?.stats?.member_count;
+            audienceLabel = firstLabel(audience?.name, input.audienceOverride);
+            // A list-only update does not tell us how Mailchimp will resolve the old segment.
+            if (segment && input.segmentOverride === undefined) segment = 'segment unconfirmed';
+            count = segment ? undefined : audience?.stats?.member_count;
           }
 
+          const target = workflowTarget(
+            audienceLabel ?? 'unknown audience',
+            segment,
+            input.segmentOverride === undefined ? count : undefined,
+            input.mode === 'schedule',
+          );
           return input.mode === 'send'
-            ? `Send replica "${subject}" to ${count ?? '?'} subscribers in "${audienceLabel}" now?`
-            : `Schedule replica "${subject}" to "${audienceLabel}" (${count ?? '?'} subscribers) for ${input.scheduleTime}?`;
+            ? `Send replica "${label}" to ${target} now?`
+            : `Schedule replica "${label}" to ${target} for ${input.scheduleTime}?`;
         },
       );
       cancelledByUser = !confirmed;

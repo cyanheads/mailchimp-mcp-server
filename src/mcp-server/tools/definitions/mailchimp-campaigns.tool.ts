@@ -9,6 +9,11 @@ import { markdown } from '@cyanheads/mcp-ts-core/utils';
 import { rewriteAssetsInContent } from '@/mcp-server/tools/shared/asset-rewrite.js';
 import { confirmCampaignDispatch } from '@/mcp-server/tools/shared/campaign-dispatch-confirmation.js';
 import {
+  firstLabel,
+  recipientCount,
+  segmentDetails,
+} from '@/mcp-server/tools/shared/campaign-labels.js';
+import {
   listEnrichment,
   listEnrichmentTrailer,
   pageEndNotice,
@@ -593,23 +598,18 @@ export const mailchimpCampaignsTool = tool('mailchimp_campaigns', {
                 ...(operation === 'schedule' ? { scheduleTime } : {}),
               }),
             },
-            () => {
-              const label = settings?.subject_line ?? settings?.title ?? campaignId;
-              const audience = recipients?.list_name ?? recipients?.list_id;
-              const segment =
-                recipients?.segment_text ??
-                recipients?.segment_opts?.saved_segment_id ??
-                recipients?.segment_opts?.prebuilt_segment_id ??
-                (recipients?.segment_opts?.conditions?.length ? 'custom segment' : undefined);
+            async () => {
+              const label = firstLabel(settings?.subject_line, settings?.title) ?? campaignId;
+              const audience = firstLabel(recipients?.list_name, recipients?.list_id);
               const details = [
                 audience === undefined ? undefined : `audience "${audience}"`,
-                segment === undefined ? undefined : `segment "${segment}"`,
-                recipients?.recipient_count === undefined
-                  ? undefined
-                  : `${recipients.recipient_count} recipients`,
+                await segmentDetails(recipients),
+                typeof recipients?.recipient_count === 'number'
+                  ? recipientCount(recipients.recipient_count)
+                  : undefined,
                 operation === 'schedule' ? scheduleTime : undefined,
               ]
-                .filter((detail) => detail !== undefined)
+                .filter(Boolean)
                 .join(', ');
               return `${operation === 'delete' ? 'Delete draft' : operation === 'schedule' ? 'Schedule' : 'Send'} "${label}" (ID ${campaignId})${details ? ` — ${details}` : ''}?`;
             },

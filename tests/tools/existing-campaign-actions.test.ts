@@ -10,6 +10,7 @@ import {
   MailchimpService,
   setMailchimpServiceForTesting,
 } from '@/services/mailchimp/mailchimp-service.js';
+import type { Campaign } from '@/services/mailchimp/types.js';
 
 const campaignId = 'draft-1';
 const campaign = {
@@ -26,9 +27,9 @@ const campaign = {
 };
 const content = { html: '<p>Reviewed</p>' };
 
-function upstream() {
+function upstream(details: Pick<Campaign, 'settings' | 'recipients'> = {}) {
   const state = {
-    campaign: structuredClone(campaign),
+    campaign: structuredClone({ ...campaign, ...details }),
     content: structuredClone(content),
     checklist: {
       is_ready: true,
@@ -93,6 +94,144 @@ describe('existing campaign actions', () => {
     });
     expect(state.mutations).toEqual([]);
   });
+
+  it('uses the subject, saved segment and exact schedule before any mutation', async () => {
+    const state = upstream();
+    const asked = await expectInputRequired(() =>
+      runToolContract(tool, {
+        operation: 'schedule',
+        campaignId,
+        confirmSend: true,
+        scheduleTime: '2099-01-01T00:15:00Z',
+      }),
+    );
+    expect(asked.inputRequests?.campaignDispatchConfirmation).toMatchObject({
+      params: {
+        message:
+          'Schedule "Reviewed draft" (ID draft-1) — audience "Readers", segment "12", 5 recipients, 2099-01-01T00:15:00Z?',
+      },
+    });
+    expect(state.mutations).toEqual([]);
+  });
+
+  it.each([
+    {
+      action: { operation: 'delete' },
+      settings: { subject_line: '', title: 'Spring promo' },
+      recipients: { list_name: 'Readers', recipient_count: 0, segment_text: '' },
+      message: 'Delete draft "Spring promo" (ID draft-1) — audience "Readers", 0 recipients?',
+    },
+    {
+      action: { operation: 'schedule', confirmSend: true, scheduleTime: '2099-01-01T00:15:00Z' },
+      settings: { subject_line: '  ', title: '\t' },
+      recipients: {
+        list_name: ' ',
+        list_id: 'A1',
+        segment_text: '<p>&nbsp;</p>',
+        segment_opts: { saved_segment_id: 23 },
+      },
+      message:
+        'Schedule "draft-1" (ID draft-1) — audience "A1", segment "23", 2099-01-01T00:15:00Z?',
+    },
+    {
+      action: { operation: 'send', confirmSend: true },
+      settings: { subject_line: 'News & offers', title: 'Internal' },
+      recipients: {
+        list_name: 'Readers',
+        segment_text:
+          '<p class="a > b">Match <strong>any</strong>:</p><ol><li>A &amp; B</li><li>Re<em>new</em>ed &#x2265; 2<br>times</li></ol><span>East</span>',
+        segment_opts: { saved_segment_id: 19 },
+        recipient_count: 1,
+      },
+      message:
+        'Send "News & offers" (ID draft-1) — audience "Readers", segment "Match any: A & B • Renewed ≥ 2 times East", 1 recipient?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: {},
+      recipients: {
+        list_name: '',
+        list_id: '',
+        segment_text: ' \n',
+        segment_opts: { prebuilt_segment_id: 'new-members' },
+      },
+      message: 'Delete draft "draft-1" (ID draft-1) — segment "new-members"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: { title: 'Note' },
+      recipients: {
+        segment_text: '<!-- note --><style>hidden</style><script>hidden</script>',
+        segment_opts: {
+          prebuilt_segment_id: ' ',
+          conditions: [{ condition_type: 'Aim', field: 'aim', op: 'open' }],
+        },
+      },
+      message: 'Delete draft "Note" (ID draft-1) — segment "custom segment"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: {},
+      recipients: { segment_text: 'Spend < 5 &amp; visits > 2' },
+      message: 'Delete draft "draft-1" (ID draft-1) — segment "Spend < 5 & visits > 2"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: {},
+      recipients: {
+        segment_text: '<ol></ol>',
+        segments: { targets: [{ name: 'VIP' }], excluded: [{ name: ' ', id: 'E1' }] },
+      },
+      message: 'Delete draft "draft-1" (ID draft-1) — segment "VIP", excluding "E1"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: {},
+      recipients: { segment_text: '<p></p>', segment_opts: { conditions: [] } },
+      message: 'Delete draft "draft-1" (ID draft-1)?',
+    },
+    {
+      action: { operation: 'send', confirmSend: true },
+      settings: { subject_line: 'Sale' },
+      recipients: { segment_text: '<ol><li>A</li>\n <li><p>B</p><li>C<li> </ol>' },
+      message: 'Send "Sale" (ID draft-1) — segment "A • B • C"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: { subject_line: '\u200b', title: 'Spring' },
+      recipients: {
+        segment_text: '<p>&ZeroWidthSpace;</p>',
+        segment_opts: { saved_segment_id: 7 },
+      },
+      message: 'Delete draft "Spring" (ID draft-1) — segment "7"?',
+    },
+    {
+      action: { operation: 'delete' },
+      settings: { subject_line: 'Team 👩‍💻' },
+      recipients: {
+        segment_text:
+          '<section>East</section><section>West</section><dl><dt>Region</dt><dd>North</dd></dl>',
+      },
+      message: 'Delete draft "Team 👩‍💻" (ID draft-1) — segment "East West Region North"?',
+    },
+  ] satisfies Array<
+    Pick<Campaign, 'settings' | 'recipients'> & {
+      action: Parameters<typeof runToolContract<typeof tool>>[1];
+      message: string;
+    }
+  >)(
+    'identifies the draft and recipients in $message',
+    async ({ action, settings, recipients, message }) => {
+      const state = upstream({ settings, recipients });
+      const asked = await expectInputRequired(() =>
+        runToolContract(tool, { ...action, campaignId }),
+      );
+      expect(asked.inputRequests?.campaignDispatchConfirmation).toMatchObject({
+        params: { message },
+      });
+      expect(state.mutations).toEqual([]);
+    },
+  );
 
   it('previews the existing draft at the given ID and leaves it reviewable', async () => {
     const state = upstream();
