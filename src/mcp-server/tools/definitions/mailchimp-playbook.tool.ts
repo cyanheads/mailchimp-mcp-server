@@ -9,6 +9,7 @@
 
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { firstLabel } from '@/mcp-server/tools/shared/campaign-labels.js';
 import { codeText, headingText, inlineText } from '@/mcp-server/tools/shared/markdown-values.js';
 import {
   getMailchimpService,
@@ -266,7 +267,7 @@ export const mailchimpPlaybookTool = tool('mailchimp_playbook', {
         const canAnalyze = typeof sent === 'number' && !tooSmall;
         const instructions = [
           headingText(
-            `Post-send review — "${report.campaign_title ?? report.subject_line ?? report.id}"`,
+            `Post-send review — "${firstLabel(report.campaign_title, report.subject_line) ?? report.id}"`,
             1,
             'Post-send review',
           ),

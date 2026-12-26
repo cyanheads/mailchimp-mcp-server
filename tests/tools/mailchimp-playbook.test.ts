@@ -254,6 +254,26 @@ describe('post-send review metrics (#31)', () => {
   const fixture = reportFixture();
   const playbook = mailchimpPlaybookTool;
 
+  it.each([
+    ['Summary', 'News', 'Summary'],
+    ['  ', 'News', 'News'],
+    ['', ' ', 'c1'],
+  ])(
+    'uses the first nonblank review label for title %j and subject %j',
+    async (campaign_title, subject_line, label) => {
+      fixture.route(() => Response.json({ ...SENT, id: 'c1', campaign_title, subject_line }));
+      const result = await runToolContract(playbook, {
+        topic: 'post-send-review',
+        campaignId: 'c1',
+      });
+      const heading = `Post-send review — "${label}"`;
+      expect(text(result)).toContain(heading);
+      expect(result.structuredContent).toMatchObject({
+        instructions: expect.stringContaining(heading),
+      });
+    },
+  );
+
   it.each([{ emails_sent: 100 }, { opens: { open_rate: 0.3 }, clicks: { click_rate: 0.1 } }, {}])(
     'post-send advice with sparse prerequisites stays unknown: %j',
     async (metrics) => {
