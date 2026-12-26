@@ -2,9 +2,9 @@
 
 **Server:** mailchimp-mcp-server
 **Version:** 0.7.0
-**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.22`
+**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.27`
 **Engines:** Bun ≥1.4.4, Node ≥24.0.0
-**MCP SDK:** `@modelcontextprotocol/server` `^2.4.0` (resolved 2.4.0)
+**MCP SDK:** `@modelcontextprotocol/server` `^2.5.0` (resolved 2.6.0)
 **Zod:** `^4.6.7`
 **Surface:** 18 tools always-on · 2 conditional (`mailchimp_assets` when `MAILCHIMP_ASSETS_DIR` set, `mailchimp_local_templates` when `MAILCHIMP_TEMPLATES_DIR` set) · 4 resources · 1 prompt · 1 published skill (`skills/mailchimp-guide`) · 3 services (`mailchimp`, `assets`, `templates`)
 
@@ -140,7 +140,7 @@ export function getServerConfig() {
 
 **HTTP sessions:** `createApp({ sessionMode: { require: 'stateful' } })` keeps campaign confirmation answerable for 2025-era HTTP clients. Explicit `MCP_SESSION_MODE=stateless` refuses HTTP startup; stdio is unaffected. `auto` resolves to stateful. The Mailchimp service's pacer is disposed in `teardown()`.
 
-**Service errors:** annotate reasons emitted below the handler with `thrownBy: 'service'`. The framework fills a declared recovery hint whenever the failure carries its reason and no explicit hint. `RequestCancelled` is a baseline code and needs no contract entry.
+**Service errors:** annotate reasons emitted below the handler with `thrownBy: 'service'`. When a failure carries a declared reason, the framework fills in any missing recovery hint and declared `retryable` value. `RequestCancelled` is a baseline code and needs no contract entry.
 
 Handlers receive a unified `ctx` object. Used in this server:
 
